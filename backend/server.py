@@ -181,26 +181,27 @@ class MagnusService:
         """Authenticate user with Magnus Billing"""
         try:
             # First, get user by username
-            filter_data = [{
-                "type": "string",
-                "field": "username",
-                "value": username,
-                "comparison": "eq"
-            }]
+            filter_data = '[{"type":"string","field":"username","value":"' + username + '","comparison":"eq"}]'
             
             result = await self._make_request("user", "read", {
-                "filter": str(filter_data).replace("'", '"')
+                "filter": filter_data
             })
             
             if result.get("success") and result.get("data", {}).get("rows"):
                 user = result["data"]["rows"][0]
                 stored_password = user.get("password", "")
                 
-                # Magnus stores MD5 hashed passwords
-                import hashlib
-                password_hash = hashlib.md5(password.encode()).hexdigest()
+                # Check password (Magnus can store plain text or MD5)
+                password_match = False
+                if stored_password == password:
+                    password_match = True
+                else:
+                    # Try MD5 hash
+                    password_hash = hashlib.md5(password.encode()).hexdigest()
+                    if stored_password == password_hash:
+                        password_match = True
                 
-                if stored_password == password_hash or stored_password == password:
+                if password_match:
                     return {
                         "success": True,
                         "user_id": str(user.get("id")),
