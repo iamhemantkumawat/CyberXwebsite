@@ -114,7 +114,7 @@ const RatesPage = () => {
                 <SelectValue placeholder="All Countries" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All Countries</SelectItem>
+                <SelectItem value="all">All Countries</SelectItem>
                 {countries.map((c) => (
                   <SelectItem key={c.iso} value={c.iso}>
                     {c.name} ({c.iso})
