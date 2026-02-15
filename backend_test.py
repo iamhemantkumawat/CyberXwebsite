@@ -421,6 +421,113 @@ class CyberXAPITester:
         
         return all_success
 
+    def test_authenticated_endpoints(self):
+        """Test authenticated user endpoints"""
+        if not self.auth_token:
+            print("   ⚠️  No auth token available, skipping authenticated tests")
+            return False
+
+        # Test user balance
+        success1, response = self.run_test(
+            "User Balance",
+            "GET",
+            "user/balance",
+            200,
+            auth_required=True
+        )
+        
+        if success1:
+            try:
+                data = response.json()
+                if data.get('success'):
+                    credit = data.get('credit', 0)
+                    print(f"   💰 Current balance: ${credit}")
+                else:
+                    print("   ⚠️  Balance request unsuccessful")
+            except:
+                print("   ⚠️  Invalid JSON response")
+
+        # Test SIP accounts
+        success2, response = self.run_test(
+            "User SIP Accounts",
+            "GET",
+            "user/sip",
+            200,
+            auth_required=True
+        )
+        
+        if success2:
+            try:
+                data = response.json()
+                if data.get('success'):
+                    accounts = data.get('accounts', [])
+                    total = data.get('total', 0)
+                    print(f"   📞 SIP Accounts: {total} total, {len(accounts)} returned")
+                else:
+                    print("   ⚠️  SIP accounts request unsuccessful")
+            except:
+                print("   ⚠️  Invalid JSON response")
+
+        # Test CDR
+        success3, response = self.run_test(
+            "User CDR",
+            "GET",
+            "user/cdr",
+            200,
+            params={'limit': 5},
+            auth_required=True
+        )
+        
+        if success3:
+            try:
+                data = response.json()
+                if data.get('success'):
+                    cdrs = data.get('cdrs', [])
+                    total = data.get('total', 0)
+                    print(f"   📋 CDR Records: {total} total, {len(cdrs)} returned")
+                else:
+                    print("   ⚠️  CDR request unsuccessful")
+            except:
+                print("   ⚠️  Invalid JSON response")
+
+        # Test WebRTC config
+        success4, response = self.run_test(
+            "WebRTC Config",
+            "GET",
+            "user/webrtc-config",
+            200,
+            auth_required=True
+        )
+        
+        if success4:
+            try:
+                data = response.json()
+                if 'sip_domain' in data and 'wss_server' in data:
+                    print(f"   🌐 WebRTC Config: {data.get('sip_domain')}")
+                else:
+                    print("   ⚠️  WebRTC config missing required fields")
+            except:
+                print("   ⚠️  Invalid JSON response")
+
+        # Test payment history
+        success5, response = self.run_test(
+            "Payment History",
+            "GET",
+            "payment/history",
+            200,
+            auth_required=True
+        )
+        
+        if success5:
+            try:
+                data = response.json()
+                payments = data.get('payments', [])
+                print(f"   💳 Payment History: {len(payments)} records")
+            except:
+                print("   ⚠️  Invalid JSON response")
+
+        return all([success1, success2, success3, success4, success5])
+
 def main():
     print("🚀 Starting CyberX Calls API Testing")
     print("=" * 50)
@@ -428,16 +535,23 @@ def main():
     # Setup
     tester = CyberXAPITester()
     
-    # Run all tests
+    # Run all tests in order
     test_methods = [
         tester.test_api_root,
         tester.test_stats,
         tester.test_countries,
+        tester.test_currencies,
+        tester.test_plans,
         tester.test_rates_basic,
         tester.test_rates_search,
+        tester.test_rates_with_currency,
+        tester.test_rates_with_plan,
         tester.test_rates_download,
         tester.test_contact_form,
-        tester.test_referral_form
+        tester.test_referral_form,
+        tester.test_login_invalid,
+        tester.test_login_valid,  # This sets the auth token
+        tester.test_authenticated_endpoints
     ]
     
     for test_method in test_methods:
