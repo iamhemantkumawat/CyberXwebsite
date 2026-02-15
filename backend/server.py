@@ -169,7 +169,9 @@ class MagnusService:
                 
                 if response.status_code == 200:
                     result = response.json()
-                    return {"success": result.get("success", False), "data": result}
+                    # Magnus API returns rows for read actions even when success is false
+                    has_data = result.get("rows") or result.get("success")
+                    return {"success": has_data, "data": result}
                 
                 return {"success": False, "error": f"HTTP {response.status_code}"}
                 
