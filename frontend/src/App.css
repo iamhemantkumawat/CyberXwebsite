@@ -1,34 +1,156 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+/* CyberX Calls - Custom Styles */
+
+/* Button hover effects */
+.btn-primary {
+  @apply bg-red-600 text-white hover:bg-red-700 px-8 py-3 rounded-full font-semibold transition-all shadow-lg;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+.btn-primary:hover {
+  box-shadow: 0 10px 40px rgba(220, 38, 38, 0.3);
+  transform: translateY(-2px);
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+.btn-secondary {
+  @apply bg-white text-slate-900 border border-slate-200 hover:bg-slate-50 px-8 py-3 rounded-full font-medium transition-all;
 }
 
-.App-link {
-    color: #61dafb;
+.btn-secondary:hover {
+  transform: translateY(-2px);
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+/* Card hover effects */
+.card-hover {
+  @apply transition-all duration-300;
+}
+
+.card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+}
+
+/* Gradient text */
+.gradient-text {
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Section containers */
+.section-light {
+  @apply bg-white py-16 md:py-24;
+}
+
+.section-alt {
+  @apply bg-slate-50 py-16 md:py-24;
+}
+
+.section-dark {
+  @apply bg-slate-900 text-white py-16 md:py-24 relative;
+}
+
+/* Container */
+.container-custom {
+  @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+}
+
+/* Feature cards */
+.feature-card {
+  @apply bg-white p-8 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1;
+}
+
+/* Pricing card highlight */
+.pricing-highlight {
+  @apply scale-105 shadow-2xl border-red-500 border-2 z-10 relative;
+}
+
+/* Table styles */
+.rate-table th {
+  @apply bg-slate-900 text-white font-semibold text-left px-4 py-3;
+}
+
+.rate-table td {
+  @apply px-4 py-3 border-b border-slate-100;
+}
+
+.rate-table tr:hover td {
+  @apply bg-red-50;
+}
+
+/* Input focus states */
+input:focus, textarea:focus, select:focus {
+  @apply outline-none ring-2 ring-red-500 border-red-500;
+}
+
+/* Animations */
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-slide-up {
+  animation: slideInUp 0.6s ease-out forwards;
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+/* Stagger delays */
+.stagger-1 { animation-delay: 0.1s; }
+.stagger-2 { animation-delay: 0.2s; }
+.stagger-3 { animation-delay: 0.3s; }
+.stagger-4 { animation-delay: 0.4s; }
+.stagger-5 { animation-delay: 0.5s; }
+
+/* Link underline effect */
+.link-underline {
+  position: relative;
+}
+
+.link-underline::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: #DC2626;
+  transition: width 0.3s ease;
+}
+
+.link-underline:hover::after {
+  width: 100%;
+}
+
+/* Mobile menu */
+.mobile-menu {
+  @apply fixed inset-0 bg-slate-900/95 z-50 flex flex-col items-center justify-center;
+}
+
+/* Stats counter */
+.stat-number {
+  @apply text-4xl md:text-5xl font-bold text-red-600;
+}
+
+/* Hero background pattern */
+.hero-pattern {
+  background-image: radial-gradient(circle at 20% 50%, rgba(220, 38, 38, 0.1) 0%, transparent 50%),
+                    radial-gradient(circle at 80% 50%, rgba(220, 38, 38, 0.05) 0%, transparent 50%);
+}
+
+/* Country flag placeholder */
+.flag-icon {
+  @apply w-6 h-4 rounded-sm bg-slate-200 inline-block mr-2;
 }
