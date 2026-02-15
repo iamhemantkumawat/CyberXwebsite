@@ -33,7 +33,7 @@ const RatesPage = () => {
     try {
       const params = { page, page_size: pageSize };
       if (search) params.search = search;
-      if (selectedCountry) params.country = selectedCountry;
+      if (selectedCountry && selectedCountry !== "all") params.country = selectedCountry;
       
       const res = await axios.get(`${API}/rates`, { params });
       setRates(res.data.data || []);
