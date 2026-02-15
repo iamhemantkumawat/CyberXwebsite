@@ -38,11 +38,8 @@ const Header = () => {
       data-testid="header"
     >
       <div className="container-custom flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-3" data-testid="logo-link">
-          <img src="/logo.png" alt="CyberX Calls" className="h-10 w-auto" />
-          <span className="text-xl font-bold text-slate-900">
-            Cyber<span className="text-red-600">X</span> Calls
-          </span>
+        <Link to="/" className="flex items-center" data-testid="logo-link">
+          <img src="/logo.png" alt="CyberX Calls" className="h-12 w-auto" />
         </Link>
 
         {/* Desktop Navigation */}
@@ -152,11 +149,8 @@ const Footer = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
           {/* Brand */}
           <div>
-            <Link to="/" className="flex items-center gap-3 mb-6">
-              <img src="/logo.png" alt="CyberX Calls" className="h-10 w-auto" />
-              <span className="text-xl font-bold">
-                Cyber<span className="text-red-500">X</span> Calls
-              </span>
+            <Link to="/" className="flex items-center mb-6">
+              <img src="/logo.png" alt="CyberX Calls" className="h-12 w-auto" />
             </Link>
             <p className="text-slate-400 mb-6">
               Premium VoIP services with competitive rates for 235+ countries worldwide.
