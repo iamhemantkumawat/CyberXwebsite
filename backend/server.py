@@ -1,5 +1,6 @@
-from fastapi import FastAPI, APIRouter, HTTPException, BackgroundTasks
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -7,10 +8,14 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict, EmailStr
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Any
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import csv
+import hashlib
+import hmac
+import httpx
+import jwt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -20,13 +25,25 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
+# Magnus Billing Configuration
+MAGNUS_API_KEY = os.environ.get('MAGNUS_API_KEY', '')
+MAGNUS_API_SECRET = os.environ.get('MAGNUS_API_SECRET', '')
+MAGNUS_PUBLIC_URL = os.environ.get('MAGNUS_PUBLIC_URL', 'http://78.46.196.219/portal/')
+
+# OxaPay Configuration
+OXAPAY_MERCHANT_KEY = os.environ.get('OXAPAY_MERCHANT_KEY', '')
+
+# JWT Configuration
+JWT_SECRET = os.environ.get('JWT_SECRET', 'cyberx-secret-key-2025')
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRATION_HOURS = 24
+
+# Create the main app
 app = FastAPI(title="CyberX Calls API", description="VoIP Services API")
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
+security = HTTPBearer(auto_error=False)
 
-# Currency conversion rates (approximate - in production would use API)
+# Currency conversion rates
 CURRENCY_RATES = {
     "USD": 1.0,
     "EUR": 0.92,
@@ -35,11 +52,7 @@ CURRENCY_RATES = {
 }
 
 # Rate data storage
-RATES_DATA = {
-    "gold": [],
-    "platinum": [],
-    "silver": []
-}
+RATES_DATA = {"gold": [], "platinum": [], "silver": []}
 COUNTRIES = {}
 
 # ISO to Country name mapping
@@ -101,25 +114,293 @@ ISO_COUNTRY_MAP = {
     "YE": "Yemen", "YT": "Mayotte", "ZA": "South Africa", "ZM": "Zambia", "ZW": "Zimbabwe"
 }
 
+# ============= MAGNUS BILLING SERVICE =============
+class MagnusService:
+    """Service for Magnus Billing API integration"""
+    
+    def __init__(self):
+        self.base_url = MAGNUS_PUBLIC_URL.rstrip('/')
+        self.api_key = MAGNUS_API_KEY
+        self.api_secret = MAGNUS_API_SECRET
+    
+    def _generate_hash(self, params: dict) -> str:
+        """Generate hash for Magnus API authentication"""
+        # Sort params and create query string
+        sorted_params = sorted(params.items())
+        query_string = '&'.join([f"{k}={v}" for k, v in sorted_params if v])
+        # Create hash with API secret
+        hash_string = f"{query_string}{self.api_secret}"
+        return hashlib.md5(hash_string.encode()).hexdigest()
+    
+    async def login(self, username: str, password: str) -> Dict[str, Any]:
+        """Authenticate user with Magnus Billing"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                # Magnus uses different endpoint for login
+                url = f"{self.base_url}/index.php/authentication"
+                
+                data = {
+                    "user": username,
+                    "pass": password,
+                    "api_key": self.api_key
+                }
+                
+                response = await client.post(url, data=data)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get('success'):
+                        return {
+                            "success": True,
+                            "user_id": result.get('id'),
+                            "username": result.get('username'),
+                            "credit": result.get('credit', 0),
+                            "id_group": result.get('id_group'),
+                            "id_plan": result.get('id_plan')
+                        }
+                
+                return {"success": False, "error": "Invalid credentials"}
+                
+        except Exception as e:
+            logging.error(f"Magnus login error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def get_user_balance(self, user_id: str) -> Dict[str, Any]:
+        """Get user balance from Magnus"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/user/read"
+                
+                params = {
+                    "api_key": self.api_key,
+                    "id": user_id
+                }
+                params["api_hash"] = self._generate_hash(params)
+                
+                response = await client.get(url, params=params)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get('rows'):
+                        user = result['rows'][0]
+                        return {
+                            "success": True,
+                            "credit": float(user.get('credit', 0)),
+                            "username": user.get('username')
+                        }
+                
+                return {"success": False, "error": "User not found"}
+                
+        except Exception as e:
+            logging.error(f"Magnus balance error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def get_sip_accounts(self, user_id: str) -> Dict[str, Any]:
+        """Get SIP accounts for user"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/sip/read"
+                
+                params = {
+                    "api_key": self.api_key,
+                    "id_user": user_id
+                }
+                params["api_hash"] = self._generate_hash(params)
+                
+                response = await client.get(url, params=params)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    return {
+                        "success": True,
+                        "accounts": result.get('rows', []),
+                        "total": result.get('count', 0)
+                    }
+                
+                return {"success": False, "error": "Failed to fetch SIP accounts"}
+                
+        except Exception as e:
+            logging.error(f"Magnus SIP error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def create_sip_account(self, user_id: str, sip_name: str, sip_secret: str) -> Dict[str, Any]:
+        """Create new SIP account"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/sip/save"
+                
+                data = {
+                    "api_key": self.api_key,
+                    "id_user": user_id,
+                    "name": sip_name,
+                    "secret": sip_secret,
+                    "host": "dynamic",
+                    "context": "billing"
+                }
+                data["api_hash"] = self._generate_hash(data)
+                
+                response = await client.post(url, data=data)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get('success'):
+                        return {
+                            "success": True,
+                            "sip_id": result.get('id'),
+                            "message": "SIP account created"
+                        }
+                
+                return {"success": False, "error": "Failed to create SIP account"}
+                
+        except Exception as e:
+            logging.error(f"Magnus SIP create error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def get_cdrs(self, user_id: str, page: int = 1, limit: int = 50) -> Dict[str, Any]:
+        """Get Call Detail Records"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/cdr/read"
+                
+                start = (page - 1) * limit
+                params = {
+                    "api_key": self.api_key,
+                    "id_user": user_id,
+                    "start": start,
+                    "limit": limit
+                }
+                params["api_hash"] = self._generate_hash(params)
+                
+                response = await client.get(url, params=params)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    return {
+                        "success": True,
+                        "cdrs": result.get('rows', []),
+                        "total": result.get('count', 0)
+                    }
+                
+                return {"success": False, "error": "Failed to fetch CDRs"}
+                
+        except Exception as e:
+            logging.error(f"Magnus CDR error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def add_credit(self, user_id: str, amount: float, description: str = "Crypto Recharge") -> Dict[str, Any]:
+        """Add credit to user account"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/refill/save"
+                
+                data = {
+                    "api_key": self.api_key,
+                    "id_user": user_id,
+                    "credit": amount,
+                    "description": description
+                }
+                data["api_hash"] = self._generate_hash(data)
+                
+                response = await client.post(url, data=data)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get('success'):
+                        return {
+                            "success": True,
+                            "message": f"Added ${amount} credit"
+                        }
+                
+                return {"success": False, "error": "Failed to add credit"}
+                
+        except Exception as e:
+            logging.error(f"Magnus credit error: {str(e)}")
+            return {"success": False, "error": str(e)}
+    
+    async def signup(self, username: str, password: str, email: str, plan_id: str = "1") -> Dict[str, Any]:
+        """Create new user in Magnus"""
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                url = f"{self.base_url}/index.php/user/save"
+                
+                data = {
+                    "api_key": self.api_key,
+                    "username": username,
+                    "password": password,
+                    "email": email,
+                    "id_plan": plan_id,
+                    "id_group": "3",  # Default customer group
+                    "active": "1"
+                }
+                data["api_hash"] = self._generate_hash(data)
+                
+                response = await client.post(url, data=data)
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    if result.get('success'):
+                        return {
+                            "success": True,
+                            "user_id": result.get('id'),
+                            "message": "Account created successfully"
+                        }
+                    return {"success": False, "error": result.get('msg', 'Failed to create account')}
+                
+                return {"success": False, "error": "Failed to create account"}
+                
+        except Exception as e:
+            logging.error(f"Magnus signup error: {str(e)}")
+            return {"success": False, "error": str(e)}
+
+magnus_service = MagnusService()
+
+# ============= JWT HELPER FUNCTIONS =============
+def create_jwt_token(user_data: dict) -> str:
+    """Create JWT token for authenticated user"""
+    payload = {
+        **user_data,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS),
+        "iat": datetime.now(timezone.utc)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def decode_jwt_token(token: str) -> Optional[dict]:
+    """Decode and verify JWT token"""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return payload
+    except jwt.ExpiredSignatureError:
+        return None
+    except jwt.InvalidTokenError:
+        return None
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> Optional[dict]:
+    """Get current authenticated user from JWT"""
+    if not credentials:
+        return None
+    
+    token = credentials.credentials
+    payload = decode_jwt_token(token)
+    
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    
+    return payload
+
+# ============= RATE LOADING FUNCTIONS =============
 def get_country_name(iso: str, route_name: str) -> str:
-    """Extract country name from ISO code or route name"""
     if iso in ISO_COUNTRY_MAP:
         return ISO_COUNTRY_MAP[iso]
-    # Fallback: extract from route name
     parts = route_name.split(' Fixed')[0].split(' Mobile')[0].split(' -')[0].strip()
     return parts
 
 def adjust_rate(rate: float) -> float:
-    """Increase rate by 45% if under $5, otherwise keep original"""
     if rate >= 5.0:
         return rate
     return round(rate * 1.45, 6)
 
 def load_rate_file(filepath: Path, plan_name: str) -> List[dict]:
-    """Load and process rate file with merging and rate adjustment"""
     rates = []
-    merged = {}  # Key: (country_name, adjusted_rate) -> merged entry
-    
     if not filepath.exists():
         return rates
     
@@ -131,10 +412,6 @@ def load_rate_file(filepath: Path, plan_name: str) -> List[dict]:
             original_rate = float(row.get('New Rate', 0))
             adjusted_rate = adjust_rate(original_rate)
             country_name = get_country_name(iso, route_name)
-            
-            # For merging: group by country and adjusted rate
-            # Extract destination type (Fixed/Mobile/etc)
-            dest_type = route_name
             
             entry = {
                 'prefix': row.get('Prefix', ''),
@@ -149,7 +426,6 @@ def load_rate_file(filepath: Path, plan_name: str) -> List[dict]:
                 'plan': plan_name
             }
             
-            # Store in COUNTRIES for unique country list
             if iso and iso not in COUNTRIES:
                 COUNTRIES[iso] = country_name
             
@@ -158,23 +434,19 @@ def load_rate_file(filepath: Path, plan_name: str) -> List[dict]:
     return rates
 
 def merge_rates(rates: List[dict]) -> List[dict]:
-    """Merge entries with same country name and rate"""
     merged = {}
     
     for entry in rates:
-        # Create key based on country, base destination type, and rate
-        base_dest = entry['route_name'].split(' - ')[0].strip()  # e.g., "Afghanistan Mobile"
+        base_dest = entry['route_name'].split(' - ')[0].strip()
         key = (entry['country_name'], base_dest, entry['rate'])
         
         if key not in merged:
             merged[key] = entry.copy()
             merged[key]['prefixes'] = [entry['prefix']]
         else:
-            # Merge prefixes
             if entry['prefix'] not in merged[key]['prefixes']:
                 merged[key]['prefixes'].append(entry['prefix'])
     
-    # Convert back to list and use first prefix as main
     result = []
     for entry in merged.values():
         entry['prefix'] = entry['prefixes'][0] if len(entry['prefixes']) == 1 else f"{entry['prefixes'][0]}+"
@@ -185,36 +457,41 @@ def merge_rates(rates: List[dict]) -> List[dict]:
     return result
 
 def load_all_rates():
-    """Load all rate files"""
     global RATES_DATA, COUNTRIES
     
-    # Load Gold rates
-    gold_path = ROOT_DIR / 'rates_gold.csv'
-    if gold_path.exists():
-        raw_rates = load_rate_file(gold_path, 'gold')
-        RATES_DATA['gold'] = merge_rates(raw_rates)
+    for plan in ['gold', 'platinum', 'silver']:
+        path = ROOT_DIR / f'rates_{plan}.csv'
+        if path.exists():
+            raw_rates = load_rate_file(path, plan)
+            RATES_DATA[plan] = merge_rates(raw_rates)
     
-    # Load Platinum rates  
-    platinum_path = ROOT_DIR / 'rates_platinum.csv'
-    if platinum_path.exists():
-        raw_rates = load_rate_file(platinum_path, 'platinum')
-        RATES_DATA['platinum'] = merge_rates(raw_rates)
-    
-    # Load Silver rates
-    silver_path = ROOT_DIR / 'rates_silver.csv'
-    if silver_path.exists():
-        raw_rates = load_rate_file(silver_path, 'silver')
-        RATES_DATA['silver'] = merge_rates(raw_rates)
-    
-    # Also load legacy rates.csv if exists (for backward compatibility)
+    # Legacy fallback
     legacy_path = ROOT_DIR / 'rates.csv'
-    if legacy_path.exists() and not gold_path.exists():
+    if legacy_path.exists() and not (ROOT_DIR / 'rates_gold.csv').exists():
         raw_rates = load_rate_file(legacy_path, 'gold')
         RATES_DATA['gold'] = merge_rates(raw_rates)
 
 load_all_rates()
 
-# Models
+# ============= PYDANTIC MODELS =============
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+class SignupRequest(BaseModel):
+    username: str
+    password: str
+    email: EmailStr
+    plan_id: str = "1"
+
+class CreateSIPRequest(BaseModel):
+    sip_name: str
+    sip_secret: str
+
+class RechargeRequest(BaseModel):
+    amount: float = Field(..., gt=0)
+    currency: str = "USD"
+
 class ContactForm(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -256,7 +533,7 @@ class ReferralFormCreate(BaseModel):
     referee_phone: Optional[str] = None
     notes: Optional[str] = None
 
-# API Routes
+# ============= PUBLIC API ROUTES =============
 @api_router.get("/")
 async def root():
     return {"message": "CyberX Calls API", "status": "online"}
@@ -270,14 +547,12 @@ async def get_rates(
     page: int = 1, 
     page_size: int = 50
 ):
-    # Get rates for selected plan
     plan_key = plan.lower() if plan else "gold"
     if plan_key not in RATES_DATA:
         plan_key = "gold"
     
     filtered = RATES_DATA.get(plan_key, [])
     
-    # Apply search filter
     if search:
         search_lower = search.lower()
         filtered = [r for r in filtered if 
@@ -285,15 +560,12 @@ async def get_rates(
                    search_lower in r['prefix'] or
                    search_lower in r['country_name'].lower()]
     
-    # Apply country filter
     if country and country != "all":
         filtered = [r for r in filtered if r['iso'] == country.upper()]
     
-    # Apply currency conversion
     currency_upper = currency.upper() if currency else "USD"
     conversion_rate = CURRENCY_RATES.get(currency_upper, 1.0)
     
-    # Convert rates
     converted = []
     for r in filtered:
         entry = r.copy()
@@ -347,38 +619,6 @@ async def download_rates(plan: Optional[str] = "gold"):
         )
     raise HTTPException(status_code=404, detail="Rates file not found")
 
-@api_router.post("/contact", response_model=ContactForm)
-async def submit_contact(form: ContactFormCreate):
-    contact = ContactForm(**form.model_dump())
-    doc = contact.model_dump()
-    doc['created_at'] = doc['created_at'].isoformat()
-    await db.contacts.insert_one(doc)
-    return contact
-
-@api_router.get("/contact", response_model=List[ContactForm])
-async def get_contacts():
-    contacts = await db.contacts.find({}, {"_id": 0}).to_list(1000)
-    for c in contacts:
-        if isinstance(c['created_at'], str):
-            c['created_at'] = datetime.fromisoformat(c['created_at'])
-    return contacts
-
-@api_router.post("/referral", response_model=ReferralForm)
-async def submit_referral(form: ReferralFormCreate):
-    referral = ReferralForm(**form.model_dump())
-    doc = referral.model_dump()
-    doc['created_at'] = doc['created_at'].isoformat()
-    await db.referrals.insert_one(doc)
-    return referral
-
-@api_router.get("/referral", response_model=List[ReferralForm])
-async def get_referrals():
-    referrals = await db.referrals.find({}, {"_id": 0}).to_list(1000)
-    for r in referrals:
-        if isinstance(r['created_at'], str):
-            r['created_at'] = datetime.fromisoformat(r['created_at'])
-    return referrals
-
 @api_router.get("/stats")
 async def get_stats():
     total_routes = sum(len(rates) for rates in RATES_DATA.values())
@@ -393,13 +633,265 @@ async def get_stats():
 async def get_plans():
     return {
         "plans": [
-            {"id": "silver", "name": "Silver IP Voice", "routes": len(RATES_DATA.get("silver", []))},
-            {"id": "gold", "name": "Gold IP Voice", "routes": len(RATES_DATA.get("gold", []))},
-            {"id": "platinum", "name": "Platinum IP Voice", "routes": len(RATES_DATA.get("platinum", []))}
+            {"id": "1", "name": "Silver IP Voice", "routes": len(RATES_DATA.get("silver", [])), "description": "Price-oriented routes"},
+            {"id": "2", "name": "Gold IP Voice", "routes": len(RATES_DATA.get("gold", [])), "description": "Quality-focused retail routes"},
+            {"id": "3", "name": "Platinum IP Voice", "routes": len(RATES_DATA.get("platinum", [])), "description": "Tier 1 premium routes"}
         ]
     }
 
-# Include the router in the main app
+# ============= AUTH ROUTES =============
+@api_router.post("/auth/login")
+async def login(request: LoginRequest):
+    """Login with Magnus Billing credentials"""
+    result = await magnus_service.login(request.username, request.password)
+    
+    if result.get("success"):
+        # Create JWT token
+        token = create_jwt_token({
+            "user_id": result.get("user_id"),
+            "username": result.get("username"),
+            "credit": result.get("credit", 0)
+        })
+        
+        return {
+            "success": True,
+            "token": token,
+            "user": {
+                "id": result.get("user_id"),
+                "username": result.get("username"),
+                "credit": result.get("credit", 0)
+            }
+        }
+    
+    raise HTTPException(status_code=401, detail=result.get("error", "Invalid credentials"))
+
+@api_router.post("/auth/signup")
+async def signup(request: SignupRequest):
+    """Create new account in Magnus Billing"""
+    result = await magnus_service.signup(
+        request.username, 
+        request.password, 
+        request.email, 
+        request.plan_id
+    )
+    
+    if result.get("success"):
+        return {
+            "success": True,
+            "message": "Account created successfully. Please login.",
+            "user_id": result.get("user_id")
+        }
+    
+    raise HTTPException(status_code=400, detail=result.get("error", "Failed to create account"))
+
+# ============= PROTECTED USER ROUTES =============
+@api_router.get("/user/balance")
+async def get_user_balance(user: dict = Depends(get_current_user)):
+    """Get current user balance"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    result = await magnus_service.get_user_balance(user.get("user_id"))
+    
+    if result.get("success"):
+        return result
+    
+    raise HTTPException(status_code=400, detail=result.get("error"))
+
+@api_router.get("/user/sip")
+async def get_sip_accounts(user: dict = Depends(get_current_user)):
+    """Get user's SIP accounts"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    result = await magnus_service.get_sip_accounts(user.get("user_id"))
+    
+    if result.get("success"):
+        return result
+    
+    raise HTTPException(status_code=400, detail=result.get("error"))
+
+@api_router.post("/user/sip")
+async def create_sip_account(request: CreateSIPRequest, user: dict = Depends(get_current_user)):
+    """Create new SIP account"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    result = await magnus_service.create_sip_account(
+        user.get("user_id"),
+        request.sip_name,
+        request.sip_secret
+    )
+    
+    if result.get("success"):
+        return result
+    
+    raise HTTPException(status_code=400, detail=result.get("error"))
+
+@api_router.get("/user/cdr")
+async def get_cdr(page: int = 1, limit: int = 50, user: dict = Depends(get_current_user)):
+    """Get user's call detail records"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    result = await magnus_service.get_cdrs(user.get("user_id"), page, limit)
+    
+    if result.get("success"):
+        return result
+    
+    raise HTTPException(status_code=400, detail=result.get("error"))
+
+@api_router.get("/user/webrtc-config")
+async def get_webrtc_config(user: dict = Depends(get_current_user)):
+    """Get WebRTC/SIP configuration for softphone"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    # Get user's SIP accounts
+    sip_result = await magnus_service.get_sip_accounts(user.get("user_id"))
+    
+    sip_accounts = []
+    if sip_result.get("success") and sip_result.get("accounts"):
+        for acc in sip_result.get("accounts", []):
+            sip_accounts.append({
+                "username": acc.get("name"),
+                "domain": "sip.cyberxcalls.com",
+                "wss_server": "wss://sip.cyberxcalls.com:8089/ws"
+            })
+    
+    return {
+        "sip_domain": "sip.cyberxcalls.com",
+        "wss_server": "wss://sip.cyberxcalls.com:8089/ws",
+        "stun_servers": ["stun:stun.l.google.com:19302"],
+        "accounts": sip_accounts
+    }
+
+# ============= PAYMENT ROUTES =============
+@api_router.post("/payment/create")
+async def create_payment(request: RechargeRequest, user: dict = Depends(get_current_user)):
+    """Create crypto payment invoice with OxaPay"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    if request.amount < 10:
+        raise HTTPException(status_code=400, detail="Minimum recharge amount is $10")
+    
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            # OxaPay invoice creation
+            payload = {
+                "merchant": OXAPAY_MERCHANT_KEY,
+                "amount": request.amount,
+                "currency": request.currency,
+                "lifeTime": 60,  # 60 minutes
+                "callbackUrl": f"{os.environ.get('REACT_APP_BACKEND_URL', '')}/api/payment/webhook",
+                "orderId": f"recharge_{user.get('user_id')}_{uuid.uuid4().hex[:8]}",
+                "description": f"CyberX Calls Recharge - {user.get('username')}"
+            }
+            
+            response = await client.post(
+                "https://api.oxapay.com/merchants/request",
+                json=payload
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                if result.get('result') == 100:
+                    # Store payment in DB
+                    payment_doc = {
+                        "id": str(uuid.uuid4()),
+                        "user_id": user.get("user_id"),
+                        "username": user.get("username"),
+                        "amount": request.amount,
+                        "currency": request.currency,
+                        "track_id": result.get("trackId"),
+                        "pay_link": result.get("payLink"),
+                        "status": "pending",
+                        "created_at": datetime.now(timezone.utc).isoformat()
+                    }
+                    await db.payments.insert_one(payment_doc)
+                    
+                    return {
+                        "success": True,
+                        "track_id": result.get("trackId"),
+                        "pay_link": result.get("payLink"),
+                        "amount": request.amount
+                    }
+            
+            raise HTTPException(status_code=400, detail="Failed to create payment")
+            
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.error(f"Payment creation error: {str(e)}")
+        raise HTTPException(status_code=500, detail="Payment service error")
+
+@api_router.post("/payment/webhook")
+async def payment_webhook(request: Request):
+    """Handle OxaPay payment webhook"""
+    try:
+        body = await request.json()
+        
+        track_id = body.get("trackId")
+        status = body.get("status")
+        
+        if status == "Paid":
+            # Find payment in DB
+            payment = await db.payments.find_one({"track_id": track_id})
+            
+            if payment and payment.get("status") == "pending":
+                # Add credit to Magnus
+                result = await magnus_service.add_credit(
+                    payment.get("user_id"),
+                    payment.get("amount"),
+                    f"Crypto recharge - {track_id}"
+                )
+                
+                # Update payment status
+                await db.payments.update_one(
+                    {"track_id": track_id},
+                    {"$set": {"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}}
+                )
+                
+                logging.info(f"Payment completed: {track_id} - ${payment.get('amount')}")
+        
+        return {"status": "ok"}
+        
+    except Exception as e:
+        logging.error(f"Webhook error: {str(e)}")
+        return {"status": "error"}
+
+@api_router.get("/payment/history")
+async def get_payment_history(user: dict = Depends(get_current_user)):
+    """Get user's payment history"""
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    payments = await db.payments.find(
+        {"user_id": user.get("user_id")},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    
+    return {"payments": payments}
+
+# ============= CONTACT & REFERRAL ROUTES =============
+@api_router.post("/contact", response_model=ContactForm)
+async def submit_contact(form: ContactFormCreate):
+    contact = ContactForm(**form.model_dump())
+    doc = contact.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.contacts.insert_one(doc)
+    return contact
+
+@api_router.post("/referral", response_model=ReferralForm)
+async def submit_referral(form: ReferralFormCreate):
+    referral = ReferralForm(**form.model_dump())
+    doc = referral.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    await db.referrals.insert_one(doc)
+    return referral
+
+# Include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -410,7 +902,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
