@@ -72,11 +72,11 @@ const Header = () => {
             <MessageCircle className="w-5 h-5" />
             <span className="text-sm font-medium">Telegram</span>
           </a>
-          <a href="https://portal.cyberxcalls.com" target="_blank" rel="noopener noreferrer">
+          <Link to="/portal/login">
             <Button className="bg-red-600 hover:bg-red-700 text-white rounded-full px-6" data-testid="login-btn">
               Login / Sign Up
             </Button>
-          </a>
+          </Link>
         </div>
 
         {/* Mobile Menu Button */}
@@ -123,16 +123,11 @@ const Header = () => {
                   <MessageCircle className="w-5 h-5" />
                   Chat on Telegram
                 </a>
-                <a
-                  href="https://portal.cyberxcalls.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block"
-                >
+                <Link to="/portal/login" className="block">
                   <Button className="w-full bg-red-600 hover:bg-red-700 text-white rounded-full">
                     Login / Sign Up
                   </Button>
-                </a>
+                </Link>
               </div>
             </nav>
           </motion.div>
