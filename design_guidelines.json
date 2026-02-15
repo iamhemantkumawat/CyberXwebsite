@@ -1,0 +1,169 @@
+{
+  "design_system": {
+    "theme": {
+      "mode": "light",
+      "strategy": "hybrid",
+      "description": "Predominantly light theme for readability and trust, with high-contrast dark headers, footers, and 'Cyber' accents (Red/Black) to match the brand identity."
+    },
+    "typography": {
+      "font_family": {
+        "heading": "Outfit, sans-serif",
+        "body": "Inter, sans-serif",
+        "mono": "JetBrains Mono, monospace"
+      },
+      "scale": {
+        "h1": "text-5xl md:text-7xl font-bold tracking-tight",
+        "h2": "text-4xl md:text-5xl font-semibold tracking-tight",
+        "h3": "text-2xl md:text-3xl font-medium",
+        "body_lg": "text-lg md:text-xl leading-relaxed",
+        "body_sm": "text-sm text-muted-foreground"
+      }
+    },
+    "colors": {
+      "primary": {
+        "DEFAULT": "#DC2626",
+        "foreground": "#FFFFFF",
+        "hover": "#B91C1C",
+        "description": "Vibrant Red for CTAs, active states, and brand accents."
+      },
+      "secondary": {
+        "DEFAULT": "#0F172A",
+        "foreground": "#F8FAFC",
+        "description": "Deep Slate/Black for headers, footers, and 'Cyber' sections."
+      },
+      "background": {
+        "DEFAULT": "#FFFFFF",
+        "alt": "#F8FAFC",
+        "dark": "#020617"
+      },
+      "surface": {
+        "card": "#FFFFFF",
+        "border": "#E2E8F0"
+      },
+      "accents": {
+        "success": "#16A34A",
+        "warning": "#F59E0B",
+        "error": "#EF4444"
+      }
+    },
+    "spacing": {
+      "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
+      "section_padding": "py-16 md:py-24",
+      "element_gap": "gap-6 md:gap-8"
+    },
+    "visual_enhancers": {
+      "radius": "rounded-lg",
+      "shadows": {
+        "card": "shadow-lg hover:shadow-xl transition-shadow duration-300",
+        "floating": "shadow-2xl"
+      },
+      "glassmorphism": "backdrop-blur-md bg-white/80 border border-white/20",
+      "gradients": {
+        "brand": "bg-gradient-to-r from-red-600 to-red-800",
+        "dark_overlay": "bg-gradient-to-t from-slate-900 to-transparent"
+      }
+    }
+  },
+  "layout_strategies": {
+    "hero": {
+      "type": "split_asymmetrical",
+      "grid": "grid grid-cols-1 lg:grid-cols-12 gap-12 items-center",
+      "left_col": "lg:col-span-7",
+      "right_col": "lg:col-span-5 relative h-[500px]"
+    },
+    "features_grid": {
+      "type": "bento_grid",
+      "structure": "grid grid-cols-1 md:grid-cols-3 gap-6 auto-rows-[300px]"
+    },
+    "pricing": {
+      "type": "comparison_cards",
+      "structure": "grid grid-cols-1 md:grid-cols-3 gap-8",
+      "highlight": "scale-105 shadow-2xl border-red-500 border-2 z-10"
+    }
+  },
+  "component_library": {
+    "buttons": {
+      "primary": "bg-red-600 text-white hover:bg-red-700 px-8 py-3 rounded-full font-semibold transition-all shadow-lg hover:shadow-red-500/30",
+      "secondary": "bg-white text-slate-900 border border-slate-200 hover:bg-slate-50 px-8 py-3 rounded-full font-medium transition-all",
+      "ghost": "text-slate-600 hover:text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg transition-colors"
+    },
+    "cards": {
+      "feature": "bg-white p-8 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-all hover:-translate-y-1",
+      "pricing": "flex flex-col p-8 rounded-2xl bg-white border border-slate-200"
+    },
+    "inputs": {
+      "search": "pl-10 pr-4 py-3 w-full rounded-xl border-slate-200 focus:border-red-500 focus:ring-red-500 transition-all",
+      "form": "w-full px-4 py-3 rounded-lg border-slate-200 focus:border-red-500 focus:ring-red-500 transition-all bg-slate-50 focus:bg-white"
+    }
+  },
+  "assets": {
+    "images": {
+      "hero_bg": {
+        "url": "https://images.unsplash.com/photo-1767477665606-a29603e1c479?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTZ8MHwxfHNlYXJjaHwyfHxyZWQlMjBhYnN0cmFjdCUyMHRlY2hub2xvZ3klMjBiYWNrZ3JvdW5kfGVufDB8fHx8MTc3MTE3MjUxMnww&ixlib=rb-4.1.0&q=85",
+        "alt": "Abstract red and white data lines",
+        "usage": "Hero section background with overlay"
+      },
+      "support_agent": {
+        "url": "https://images.unsplash.com/photo-1758876019427-e2e5bf9a92c5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwxfHx3b21hbiUyMHdpdGglMjBoZWFkc2V0JTIwc21pbGluZyUyMGluJTIwb2ZmaWNlfGVufDB8fHx8MTc3MTE3MjUwM3ww&ixlib=rb-4.1.0&q=85",
+        "alt": "Friendly support agent with headset",
+        "usage": "Contact Us or Support section"
+      },
+      "tech_abstract": {
+        "url": "https://images.unsplash.com/photo-1770520216107-87b301250f52?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzNTl8MHwxfHNlYXJjaHw0fHxhYnN0cmFjdCUyMHJlZCUyMGFuZCUyMHdoaXRlJTIwZGF0YSUyMG5ldHdvcmslMjBjb25uZWN0aW9ufGVufDB8fHx8MTc3MTE3MjQ5Mnww&ixlib=rb-4.1.0&q=85",
+        "alt": "Abstract wavy network pattern",
+        "usage": "About Us background or Section divider"
+      },
+      "server_room": {
+        "url": "https://images.unsplash.com/photo-1680992046617-e2e35451bcdb?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwyfHxzZXJ2ZXIlMjByb29tJTIwcmVkJTIwbGlnaHRzfGVufDB8fHx8MTc3MTE3MjUwNHww&ixlib=rb-4.1.0&q=85",
+        "alt": "Server room infrastructure",
+        "usage": "Infrastructure/Technology section (apply B&W filter in CSS)"
+      }
+    },
+    "icons": {
+      "library": "lucide-react",
+      "style": "stroke-1.5 w-6 h-6"
+    }
+  },
+  "motion": {
+    "library": "framer-motion",
+    "variants": {
+      "fadeInUp": {
+        "hidden": { "opacity": 0, "y": 20 },
+        "visible": { "opacity": 1, "y": 0, "transition": { "duration": 0.5 } }
+      },
+      "staggerContainer": {
+        "hidden": { "opacity": 0 },
+        "visible": { "opacity": 1, "transition": { "staggerChildren": 0.1 } }
+      }
+    }
+  },
+  "specific_pages": {
+    "home": {
+      "sections": ["Hero", "StatsTicker", "ServicesOverview", "GlobalNetworkMap", "WhyChooseUs", "Testimonials", "CTA"]
+    },
+    "rates": {
+      "features": ["StickySearchHeader", "VirtualListTable", "CountryFlagIcons", "DownloadCSVButton"]
+    },
+    "pricing": {
+      "plans": ["Silver", "Gold", "Platinum", "Call Center IP Voice"]
+    },
+    "referral": {
+      "layout": "SplitScreen",
+      "left": "BenefitDescription",
+      "right": "SubmissionForm"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Install 'lucide-react', 'framer-motion', 'clsx', 'tailwind-merge' immediately.",
+    "Use 'Outfit' font for all headings (import from Google Fonts).",
+    "Implement the 'Tetris Grid' for the Hero section.",
+    "Ensure the 'Rates' table can handle 53,000+ entries efficiently (use virtualization if possible, or pagination).",
+    "The 'Contact Us' page must include the Telegram link prominently.",
+    "Use the Red Accents (#DC2626) sparingly but effectively for CTAs and key highlights.",
+    "Apply a subtle 'noise' texture to the dark backgrounds to avoid flat colors."
+  ],
+  "UNIVERSAL_GUIDELINES": {
+    "do_not": ["Use gradients for text", "Use default blue colors", "Center align long text blocks"],
+    "must_do": ["Use 2x spacing", "Add hover states to everything", "Ensure mobile responsiveness"]
+  }
+}
