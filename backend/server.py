@@ -117,7 +117,7 @@ async def get_rates(search: Optional[str] = None, country: Optional[str] = None,
         search_lower = search.lower()
         filtered = [r for r in filtered if search_lower in r['route_name'].lower() or search_lower in r['prefix']]
     
-    if country:
+    if country and country.lower() != 'all':
         filtered = [r for r in filtered if r['iso'] == country.upper()]
     
     total = len(filtered)
