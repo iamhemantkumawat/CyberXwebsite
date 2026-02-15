@@ -260,6 +260,162 @@ class CyberXAPITester:
                 print("   ⚠️  Invalid JSON response")
         return success
 
+    def test_login_valid(self):
+        """Test login with valid credentials"""
+        test_data = {
+            "username": "hemantpc",
+            "password": "112233"
+        }
+        
+        success, response = self.run_test(
+            "Portal Login (Valid)",
+            "POST",
+            "auth/login",
+            200,
+            data=test_data
+        )
+        
+        if success:
+            try:
+                data = response.json()
+                if data.get('success') and 'token' in data and 'user' in data:
+                    print(f"   ✅ Login successful for user: {data['user'].get('username')}")
+                    print(f"   💰 User balance: ${data['user'].get('credit', 0)}")
+                    # Store token for authenticated requests
+                    self.auth_token = data['token']
+                    self.user_id = data['user'].get('id')
+                    return True
+                else:
+                    print("   ⚠️  Login response missing required fields")
+                    return False
+            except:
+                print("   ⚠️  Invalid JSON response")
+                return False
+        return False
+
+    def test_login_invalid(self):
+        """Test login with invalid credentials"""
+        test_data = {
+            "username": "invalid",
+            "password": "wrong"
+        }
+        
+        success, response = self.run_test(
+            "Portal Login (Invalid)",
+            "POST",
+            "auth/login",
+            401,
+            data=test_data
+        )
+        
+        if success:
+            print("   ✅ Login properly rejected invalid credentials")
+            return True
+        return False
+
+    def test_plans(self):
+        """Test plans endpoint"""
+        success, response = self.run_test(
+            "Plans Endpoint",
+            "GET",
+            "plans",
+            200
+        )
+        if success:
+            try:
+                data = response.json()
+                plans = data.get('plans', [])
+                if plans:
+                    print(f"   📋 Found {len(plans)} plans: {', '.join([p.get('name', 'Unknown') for p in plans])}")
+                    # Check for required plan structure
+                    required_fields = ['id', 'name', 'routes', 'description']
+                    for plan in plans:
+                        missing = [f for f in required_fields if f not in plan]
+                        if missing:
+                            print(f"   ⚠️  Plan {plan.get('name')} missing fields: {missing}")
+                else:
+                    print("   ⚠️  No plans found")
+            except:
+                print("   ⚠️  Invalid JSON response")
+        return success
+
+    def test_currencies(self):
+        """Test currencies endpoint"""
+        success, response = self.run_test(
+            "Currencies Endpoint",
+            "GET",
+            "currencies",
+            200
+        )
+        if success:
+            try:
+                data = response.json()
+                currencies = data.get('currencies', [])
+                if currencies:
+                    currency_codes = [c.get('code') for c in currencies]
+                    print(f"   💱 Found currencies: {', '.join(currency_codes)}")
+                    # Check for expected currencies
+                    expected = ['USD', 'EUR', 'GBP', 'INR']
+                    missing = [c for c in expected if c not in currency_codes]
+                    if missing:
+                        print(f"   ⚠️  Missing expected currencies: {missing}")
+                else:
+                    print("   ⚠️  No currencies found")
+            except:
+                print("   ⚠️  Invalid JSON response")
+        return success
+
+    def test_rates_with_currency(self):
+        """Test rates with different currency"""
+        success, response = self.run_test(
+            "Rates with EUR Currency",
+            "GET",
+            "rates",
+            200,
+            params={'currency': 'EUR', 'page_size': 5}
+        )
+        if success:
+            try:
+                data = response.json()
+                currency = data.get('currency')
+                rates_data = data.get('data', [])
+                print(f"   💶 Currency conversion working: {currency}")
+                if rates_data and rates_data[0].get('currency') == 'EUR':
+                    print("   ✅ Rates correctly converted to EUR")
+                else:
+                    print("   ⚠️  Currency conversion not applied to rate data")
+            except:
+                print("   ⚠️  Invalid JSON response")
+        return success
+
+    def test_rates_with_plan(self):
+        """Test rates with different plans"""
+        plans = ['silver', 'gold', 'platinum']
+        all_success = True
+        
+        for plan in plans:
+            success, response = self.run_test(
+                f"Rates for {plan.title()} Plan",
+                "GET",
+                "rates",
+                200,
+                params={'plan': plan, 'page_size': 5}
+            )
+            if success:
+                try:
+                    data = response.json()
+                    plan_name = data.get('plan')
+                    rates_count = len(data.get('data', []))
+                    print(f"   📊 {plan.title()} plan: {rates_count} rates returned")
+                    if plan_name != plan:
+                        print(f"   ⚠️  Expected plan '{plan}', got '{plan_name}'")
+                except:
+                    print("   ⚠️  Invalid JSON response")
+            else:
+                all_success = False
+        
+        return all_success
+
 def main():
     print("🚀 Starting CyberX Calls API Testing")
     print("=" * 50)
