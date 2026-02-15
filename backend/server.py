@@ -123,43 +123,94 @@ class MagnusService:
         self.api_key = MAGNUS_API_KEY
         self.api_secret = MAGNUS_API_SECRET
     
-    def _generate_hash(self, params: dict) -> str:
-        """Generate hash for Magnus API authentication"""
-        # Sort params and create query string
-        sorted_params = sorted(params.items())
-        query_string = '&'.join([f"{k}={v}" for k, v in sorted_params if v])
-        # Create hash with API secret
-        hash_string = f"{query_string}{self.api_secret}"
-        return hashlib.md5(hash_string.encode()).hexdigest()
+    def _generate_nonce(self) -> str:
+        """Generate nonce for request"""
+        import time
+        mt = time.time()
+        return f"{int(mt)}{str(mt).split('.')[1][:6]}"
+    
+    def _generate_signature(self, data: dict) -> str:
+        """Generate HMAC-SHA512 signature"""
+        from urllib.parse import urlencode
+        form_data = urlencode(data)
+        return hmac.new(
+            self.api_secret.encode(),
+            form_data.encode(),
+            hashlib.sha512
+        ).hexdigest()
+    
+    async def _make_request(self, module: str, action: str, data: dict = {}) -> Dict[str, Any]:
+        """Make authenticated request to Magnus API"""
+        try:
+            nonce = self._generate_nonce()
+            request_data = {
+                "module": module,
+                "action": action,
+                "nonce": nonce,
+                **data
+            }
+            
+            signature = self._generate_signature(request_data)
+            
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                from urllib.parse import urlencode
+                url = f"{self.base_url}/index.php/{module}/{action}"
+                
+                response = await client.post(
+                    url,
+                    content=urlencode(request_data),
+                    headers={
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "Key": self.api_key,
+                        "Sign": signature,
+                        "User-Agent": "Mozilla/4.0 (compatible; MagnusBilling Python bot)"
+                    }
+                )
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    return {"success": result.get("success", False), "data": result}
+                
+                return {"success": False, "error": f"HTTP {response.status_code}"}
+                
+        except Exception as e:
+            logging.error(f"Magnus API error: {str(e)}")
+            return {"success": False, "error": str(e)}
     
     async def login(self, username: str, password: str) -> Dict[str, Any]:
         """Authenticate user with Magnus Billing"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                # Magnus uses different endpoint for login
-                url = f"{self.base_url}/index.php/authentication"
+            # First, get user by username
+            filter_data = [{
+                "type": "string",
+                "field": "username",
+                "value": username,
+                "comparison": "eq"
+            }]
+            
+            result = await self._make_request("user", "read", {
+                "filter": str(filter_data).replace("'", '"')
+            })
+            
+            if result.get("success") and result.get("data", {}).get("rows"):
+                user = result["data"]["rows"][0]
+                stored_password = user.get("password", "")
                 
-                data = {
-                    "user": username,
-                    "pass": password,
-                    "api_key": self.api_key
-                }
+                # Magnus stores MD5 hashed passwords
+                import hashlib
+                password_hash = hashlib.md5(password.encode()).hexdigest()
                 
-                response = await client.post(url, data=data)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    if result.get('success'):
-                        return {
-                            "success": True,
-                            "user_id": result.get('id'),
-                            "username": result.get('username'),
-                            "credit": result.get('credit', 0),
-                            "id_group": result.get('id_group'),
-                            "id_plan": result.get('id_plan')
-                        }
-                
-                return {"success": False, "error": "Invalid credentials"}
+                if stored_password == password_hash or stored_password == password:
+                    return {
+                        "success": True,
+                        "user_id": str(user.get("id")),
+                        "username": user.get("username"),
+                        "credit": float(user.get("credit", 0)),
+                        "id_group": user.get("id_group"),
+                        "id_plan": user.get("id_plan")
+                    }
+            
+            return {"success": False, "error": "Invalid credentials"}
                 
         except Exception as e:
             logging.error(f"Magnus login error: {str(e)}")
@@ -168,28 +219,17 @@ class MagnusService:
     async def get_user_balance(self, user_id: str) -> Dict[str, Any]:
         """Get user balance from Magnus"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/user/read"
-                
-                params = {
-                    "api_key": self.api_key,
-                    "id": user_id
+            result = await self._make_request("user", "read", {"id": user_id})
+            
+            if result.get("success") and result.get("data", {}).get("rows"):
+                user = result["data"]["rows"][0]
+                return {
+                    "success": True,
+                    "credit": float(user.get("credit", 0)),
+                    "username": user.get("username")
                 }
-                params["api_hash"] = self._generate_hash(params)
-                
-                response = await client.get(url, params=params)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    if result.get('rows'):
-                        user = result['rows'][0]
-                        return {
-                            "success": True,
-                            "credit": float(user.get('credit', 0)),
-                            "username": user.get('username')
-                        }
-                
-                return {"success": False, "error": "User not found"}
+            
+            return {"success": False, "error": "User not found"}
                 
         except Exception as e:
             logging.error(f"Magnus balance error: {str(e)}")
@@ -198,26 +238,25 @@ class MagnusService:
     async def get_sip_accounts(self, user_id: str) -> Dict[str, Any]:
         """Get SIP accounts for user"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/sip/read"
-                
-                params = {
-                    "api_key": self.api_key,
-                    "id_user": user_id
+            filter_data = [{
+                "type": "string",
+                "field": "id_user",
+                "value": user_id,
+                "comparison": "eq"
+            }]
+            
+            result = await self._make_request("sip", "read", {
+                "filter": str(filter_data).replace("'", '"')
+            })
+            
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "accounts": result.get("data", {}).get("rows", []),
+                    "total": result.get("data", {}).get("count", 0)
                 }
-                params["api_hash"] = self._generate_hash(params)
-                
-                response = await client.get(url, params=params)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    return {
-                        "success": True,
-                        "accounts": result.get('rows', []),
-                        "total": result.get('count', 0)
-                    }
-                
-                return {"success": False, "error": "Failed to fetch SIP accounts"}
+            
+            return {"success": False, "error": "Failed to fetch SIP accounts"}
                 
         except Exception as e:
             logging.error(f"Magnus SIP error: {str(e)}")
@@ -226,31 +265,23 @@ class MagnusService:
     async def create_sip_account(self, user_id: str, sip_name: str, sip_secret: str) -> Dict[str, Any]:
         """Create new SIP account"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/sip/save"
-                
-                data = {
-                    "api_key": self.api_key,
-                    "id_user": user_id,
-                    "name": sip_name,
-                    "secret": sip_secret,
-                    "host": "dynamic",
-                    "context": "billing"
+            result = await self._make_request("sip", "save", {
+                "id": 0,
+                "id_user": user_id,
+                "name": sip_name,
+                "secret": sip_secret,
+                "host": "dynamic",
+                "context": "billing"
+            })
+            
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "sip_id": result.get("data", {}).get("id"),
+                    "message": "SIP account created"
                 }
-                data["api_hash"] = self._generate_hash(data)
-                
-                response = await client.post(url, data=data)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    if result.get('success'):
-                        return {
-                            "success": True,
-                            "sip_id": result.get('id'),
-                            "message": "SIP account created"
-                        }
-                
-                return {"success": False, "error": "Failed to create SIP account"}
+            
+            return {"success": False, "error": result.get("data", {}).get("msg", "Failed to create SIP account")}
                 
         except Exception as e:
             logging.error(f"Magnus SIP create error: {str(e)}")
@@ -259,29 +290,28 @@ class MagnusService:
     async def get_cdrs(self, user_id: str, page: int = 1, limit: int = 50) -> Dict[str, Any]:
         """Get Call Detail Records"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/cdr/read"
-                
-                start = (page - 1) * limit
-                params = {
-                    "api_key": self.api_key,
-                    "id_user": user_id,
-                    "start": start,
-                    "limit": limit
+            filter_data = [{
+                "type": "string",
+                "field": "id_user",
+                "value": user_id,
+                "comparison": "eq"
+            }]
+            
+            start = (page - 1) * limit
+            result = await self._make_request("call", "read", {
+                "start": start,
+                "limit": limit,
+                "filter": str(filter_data).replace("'", '"')
+            })
+            
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "cdrs": result.get("data", {}).get("rows", []),
+                    "total": result.get("data", {}).get("count", 0)
                 }
-                params["api_hash"] = self._generate_hash(params)
-                
-                response = await client.get(url, params=params)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    return {
-                        "success": True,
-                        "cdrs": result.get('rows', []),
-                        "total": result.get('count', 0)
-                    }
-                
-                return {"success": False, "error": "Failed to fetch CDRs"}
+            
+            return {"success": False, "error": "Failed to fetch CDRs"}
                 
         except Exception as e:
             logging.error(f"Magnus CDR error: {str(e)}")
@@ -290,28 +320,22 @@ class MagnusService:
     async def add_credit(self, user_id: str, amount: float, description: str = "Crypto Recharge") -> Dict[str, Any]:
         """Add credit to user account"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/refill/save"
-                
-                data = {
-                    "api_key": self.api_key,
-                    "id_user": user_id,
-                    "credit": amount,
-                    "description": description
+            result = await self._make_request("refill", "save", {
+                "id": 0,
+                "id_user": user_id,
+                "credit": amount,
+                "description": description,
+                "refill_type": 0,
+                "payment": 1
+            })
+            
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "message": f"Added ${amount} credit"
                 }
-                data["api_hash"] = self._generate_hash(data)
-                
-                response = await client.post(url, data=data)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    if result.get('success'):
-                        return {
-                            "success": True,
-                            "message": f"Added ${amount} credit"
-                        }
-                
-                return {"success": False, "error": "Failed to add credit"}
+            
+            return {"success": False, "error": "Failed to add credit"}
                 
         except Exception as e:
             logging.error(f"Magnus credit error: {str(e)}")
@@ -320,33 +344,31 @@ class MagnusService:
     async def signup(self, username: str, password: str, email: str, plan_id: str = "1") -> Dict[str, Any]:
         """Create new user in Magnus"""
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                url = f"{self.base_url}/index.php/user/save"
-                
-                data = {
-                    "api_key": self.api_key,
-                    "username": username,
-                    "password": password,
-                    "email": email,
-                    "id_plan": plan_id,
-                    "id_group": "3",  # Default customer group
-                    "active": "1"
+            import random
+            callingcard_pin = str(random.randint(100000, 999999))
+            
+            result = await self._make_request("user", "save", {
+                "id": 0,
+                "username": username,
+                "password": password,
+                "email": email,
+                "id_plan": plan_id,
+                "id_group": 3,  # Default customer group
+                "active": 1,
+                "firstname": username,
+                "lastname": "",
+                "credit": 0,
+                "callingcard_pin": callingcard_pin
+            })
+            
+            if result.get("success"):
+                return {
+                    "success": True,
+                    "user_id": result.get("data", {}).get("id"),
+                    "message": "Account created successfully"
                 }
-                data["api_hash"] = self._generate_hash(data)
-                
-                response = await client.post(url, data=data)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    if result.get('success'):
-                        return {
-                            "success": True,
-                            "user_id": result.get('id'),
-                            "message": "Account created successfully"
-                        }
-                    return {"success": False, "error": result.get('msg', 'Failed to create account')}
-                
-                return {"success": False, "error": "Failed to create account"}
+            
+            return {"success": False, "error": result.get("data", {}).get("msg", "Failed to create account")}
                 
         except Exception as e:
             logging.error(f"Magnus signup error: {str(e)}")
