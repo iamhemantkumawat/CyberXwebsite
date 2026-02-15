@@ -9,6 +9,8 @@ class CyberXAPITester:
         self.tests_run = 0
         self.tests_passed = 0
         self.results = []
+        self.auth_token = None
+        self.user_id = None
 
     def run_test(self, name, method, endpoint, expected_status, data=None, params=None):
         """Run a single API test"""
